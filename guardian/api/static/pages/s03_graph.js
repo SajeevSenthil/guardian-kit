@@ -156,7 +156,7 @@ G.page("graph", {
       const src = r.sources || {}, dd = src["deps.dev"] || {};
       G.card(box, { title: "Where the edges come from", body: `<div class="col">
         <div>${G.chip("verified", "Syft")} relationships from lockfiles: <b>${src.syft}</b></div>
-        <div>${src.v1_npm === "ran" ? G.chip("verified", "v1 npm") : G.chip("not-run", "v1 npm")} package-lock.json parser with line numbers: <b>${G.esc(src.v1_npm)}</b></div>
+        <div>${src.v1_npm === "ran" ? G.chip("verified", "npm lockfile") : G.chip("not-run", "npm lockfile")} package-lock.json parser with line numbers: <b>${G.esc(src.v1_npm)}</b></div>
         <div>${dd.status === "ran" ? G.chip("inferred", "deps.dev") : G.chip("not-run", "deps.dev")} resolver for unlocked manifests: <b>${G.esc(dd.status)}</b> · resolved ${dd.resolved || 0} · failed ${dd.failed || 0} · versions assumed ${dd.assumed_versions || 0}</div>
         ${Object.entries(r.ecosystems || {}).map(([k, x]) => `<div>${G.badge(k)} ${x.nodes} packages · edges from ${Object.entries(x.edge_sources).map(([a, b]) => `${G.esc(a)} ${b}`).join(", ") || "none"}</div>`).join("")}
         <p class="muted">${G.esc(r.note)}</p></div>` });

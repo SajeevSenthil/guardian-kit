@@ -29,7 +29,7 @@ REGISTRY = {
 }
 TITLES = {"ingest": "Start & intake", "sbom": "Inventory & SBOM", "graph": "Dependency graph",
           "vulns": "Vulnerabilities", "signals": "Supply-chain signals", "prioritise": "Prioritised risk",
-          "investigate": "Agent investigation", "remedies": "Remedies (approval)", "verify": "Sandbox verification",
+          "investigate": "Agent investigation", "remedies": "Remedies", "verify": "Sandbox verification",
           "report": "Report"}
 NEEDS = {"ingest": [], "sbom": ["ingest"], "graph": ["sbom"], "vulns": ["sbom"], "signals": ["sbom"],
          "prioritise": ["vulns", "signals", "graph"], "investigate": ["prioritise"], "remedies": ["prioritise"],

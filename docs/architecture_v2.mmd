@@ -33,17 +33,19 @@ flowchart TB
     S4["<b>s04 vulns</b><br/>OSV-Scanner + Grype · merged by alias"]
     S5["<b>s05 signals</b><br/>rules: manifests · Docker · CI"]
     S6["<b>s06 prioritise</b><br/>formula + EPSS + CISA KEV"]
-    S7["<b>s07 investigate</b><br/>5 AI agents (Gemini) · 2-min cap"]
+    S7["<b>s07 investigate</b><br/>AI agents (Google ADK)"]
     S4 --> S5 --> S6 --> S7
   end
 
   subgraph FIX["③ Fix & prove"]
     direction TB
-    S8["<b>s08 remedies</b><br/>one hash-bound plan per package"]
-    H{{"<b>Human approves</b><br/>each plan in the UI"}}
-    S9["<b>s09 verify</b><br/>clone · lockfile · Docker tests<br/>rescan · before / after"]
+    S8["<b>s08 remedies</b><br/>Chain · Tree · Graph of Thoughts<br/>options measured by code"]
+    H{{"<b>Person allows the trial</b><br/>start form, or per plan"}}
+    S9["<b>s09 verify</b><br/>tests without and with the fix<br/>rescan · before / after"]
+    AD{{"<b>Person accepts</b><br/>or rejects the patch"}}
     S10["<b>s10 report</b><br/>downloads · audit check"]
-    S8 --> H --> S9 --> S10
+    S8 --> H --> S9 --> AD --> S10
+    S9 -. "failed: diagnose, plan again" .-> S8
   end
 
   U --> UI --> API --> CORE
@@ -56,7 +58,7 @@ flowchart TB
   classDef ai fill:#f3edfb,stroke:#7a4cc2,stroke-dasharray:5 4,color:#16191f
   classDef human fill:#e7f5ee,stroke:#1e7f4f,color:#16191f
   classDef store fill:#fdf6e3,stroke:#b7791f,color:#16191f
-  class S1,S2,S3,S4,S5,S6,S8,S9,S10,RUN,BR,RW,RA,P,HLP code
-  class S7 ai
-  class H,U human
+  class S1,S2,S3,S4,S5,S6,S9,S10,RUN,BR,RW,RA,P,HLP code
+  class S7,S8 ai
+  class H,U,AD human
   class WS store

@@ -12,8 +12,13 @@ def run(cmd: list[str], cwd=None, timeout: int = 600, env: dict | None = None,
     """Run a command, capture text output (UTF-8). Git never prompts for credentials."""
     full = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GCM_INTERACTIVE": "never",
             **(env or {}), **(extra_env or {})}
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, env=full)
+    try:
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=timeout, env=full)
+    except subprocess.TimeoutExpired as e:  # a timeout is a failed command (exit 124), never a crash
+        def txt(b):
+            return b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
+        return subprocess.CompletedProcess(cmd, 124, txt(e.stdout), txt(e.stderr) + f"\ntimed out after {timeout}s")
 
 
 def offline() -> bool:

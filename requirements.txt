@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-multipart
+httpx
+pyyaml
+jsonschema
+google-adk==2.16.1
+pytest

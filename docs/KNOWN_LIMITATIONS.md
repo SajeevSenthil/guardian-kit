@@ -1,6 +1,49 @@
 # Known limitations
 
-Frank list, kept current. Status as of 2026-11-24. Details and measurements: `implementations.md`.
+## Guardian v2 (status 2026-12-16)
+
+**Fixes**
+- Automatic fixes cover npm (the root `package.json` of a project folder) and pinned `requirements.txt` files. Poetry, yarn, pnpm, Go, Maven,
+  Cargo and others get findings but only manual fixes.
+- npm packages that are bundled inside another package cannot be replaced by any version setting. They are reported as manual.
+- Guardian changes versions, not code. An upgrade that needs a code change is ruled out, and its vulnerabilities stay open. They are
+  listed under "Still open".
+- An option that is known to add a vulnerability is never chosen, even when it would remove several others. This is a policy, and it can
+  leave a package unfixed.
+- "Nothing imports it" comes from a text scan of JavaScript, TypeScript and Python files. Use from the command line or as a plugin is not seen.
+- PyPI conflicts are found from published requirements. pip itself only runs in the container.
+
+**Proof**
+- If the project does not install or its tests already fail without the fix, the tests say nothing about the fix. The verdict is then
+  PARTIAL at best. This is the case for nodejs-goof and for the dvpwa commit `5ee2dc2`.
+- Passing tests only prove what the tests cover.
+- VERIFIED is about the targeted findings. It does not mean that the project has no vulnerabilities.
+- During installation the container has network access, and install scripts of dependencies run inside it. The network is cut before the tests.
+  A container is weaker isolation than a virtual machine.
+
+**Agents**
+- The free Gemini keys are often overloaded, so different models may answer in one run. The model is shown with every answer.
+- A checked quote shows that the text exists, not that the conclusion follows from it.
+- Agent answers vary between runs. The choice among measured options is made by code, so the variation in the plan is much smaller, but not zero.
+- The weights of the score V were set by us and not learned from data.
+
+**Permission**
+- The one-click run uses a permission that is given once, on the start form, for sandbox trials. The project rules in `CLAUDE.md` were written
+  for approval of each plan. Untick the box to get exactly that. Accepting a tested fix always needs a separate decision.
+
+**Evaluation**
+- **No measured benefit of the agents on the fixes so far.** In the pilot (one run per method on four repositories) the
+  same checks and scoring without any agent did as well as every method that uses them. Single prompt, without checks, did worst on most
+  repositories. One run per method is too little for a conclusion.
+- **The planner was corrected after looking at the pilot** (forced versions, last attempt, registry errors), and two of the four repositories
+  are our own demos. The final comparison therefore runs on repositories that influenced the design; unseen ones would be a fairer test.
+- `demo/apps` was written for this project. Results on it show that the mechanism works, not how often it works in general.
+
+---
+
+# Guardian v1 (the hackathon engine)
+
+Frank list. Status as of 2026-11-24. Details and measurements: `implementations.md`.
 
 ## Not run or not built
 

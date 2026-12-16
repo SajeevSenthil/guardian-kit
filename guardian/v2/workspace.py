@@ -14,6 +14,7 @@ import json
 import os
 import secrets
 import threading
+import time
 from pathlib import Path
 
 from .. import audit as _audit
@@ -41,7 +42,18 @@ def _atomic_write(p: Path, data) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".tmp{secrets.token_hex(3)}")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    os.replace(tmp, p)
+    _retry(lambda: os.replace(tmp, p))
+
+
+def _retry(fn):
+    """Windows refuses to replace a file while another thread reads it (and the reverse): wait a moment and try again."""
+    for i in range(60):
+        try:
+            return fn()
+        except PermissionError:
+            if i == 59:
+                raise
+            time.sleep(0.02 + i * 0.002)
 
 
 class Workspace:
@@ -89,14 +101,15 @@ class Workspace:
         if root().exists():
             for d in sorted(root().iterdir(), reverse=True):
                 if (d / "workspace.json").exists():
-                    m = json.loads((d / "workspace.json").read_text(encoding="utf-8"))
+                    m = cls(d).meta
                     out.append({"id": m["id"], "source": m["source"], "created": m["created"], "sha": m.get("sha")})
         return out
 
     # ---------- metadata ----------
     @property
     def meta(self) -> dict:
-        return json.loads((self.dir / "workspace.json").read_text(encoding="utf-8"))
+        with self.lock:
+            return json.loads(_retry(lambda: (self.dir / "workspace.json").read_text(encoding="utf-8")))
 
     def update(self, **fields) -> dict:
         with self.lock:
@@ -122,12 +135,14 @@ class Workspace:
 
     def write(self, stage: str, data: dict) -> Path:
         p = self.stage_dir(stage) / "result.json"
-        _atomic_write(p, data)
+        with self.lock:
+            _atomic_write(p, data)
         return p
 
     def read(self, stage: str) -> dict | None:
         p = self.dir / "stages" / stage / "result.json"
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+        with self.lock:
+            return json.loads(_retry(lambda: p.read_text(encoding="utf-8"))) if p.exists() else None
 
     def status(self, stage: str) -> dict:
         return self.meta.get("stages", {}).get(stage, {"status": "not_run"})
@@ -150,7 +165,25 @@ class Workspace:
             _atomic_write(self.dir / "workspace.json", m)
 
     def audit(self, event: str, actor: str = "guardian", **fields) -> dict:
-        return _audit.append(self.dir, actor, event, self.id, fields)
+        with self.lock:
+            return _audit.append(self.dir, actor, event, self.id, fields)
+
+    # ---------- live events (what the UI streams while a stage runs) ----------
+    def event(self, stage: str, text: str, kind: str = "log", **fields) -> None:
+        with self.lock:
+            p = self.dir / "events.jsonl"
+            with p.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"at": now(), "stage": stage, "kind": kind, "text": text, **fields},
+                                    ensure_ascii=False, default=str) + "\n")
+
+    def events(self, after: int = 0, stage: str | None = None) -> tuple[list[dict], int]:
+        p = self.dir / "events.jsonl"
+        if not p.exists():
+            return [], 0
+        with self.lock:
+            lines = p.read_text(encoding="utf-8").splitlines()
+        out = [{"n": i, **json.loads(ln)} for i, ln in enumerate(lines[after:], after + 1) if ln.strip()]
+        return [e for e in out if not stage or e["stage"] == stage], len(lines)
 
     # ---------- files ----------
     def safe_path(self, rel: str) -> Path:

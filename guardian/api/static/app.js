@@ -4,7 +4,7 @@
   const G = (window.G = {});
   const PAGES = {};
   const GROUPS = { ingest: "Discover", vulns: "Detect & investigate", remedies: "Fix & prove" };
-  let META = null, WS = null, WSMETA = null, CURRENT = null, LAST_STATUS = {}, SHOWN = null;
+  let LIVE_FEED = null, META = null, WS = null, WSMETA = null, CURRENT = null, LAST_STATUS = {}, SHOWN = null;
 
   // ---------- basics ----------
   G.esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -41,7 +41,7 @@
 
   /** columns: [{key, label, render?(row) -> html, sort?}] ; opts: {search, pageSize, onRow(row), filter?(row)} */
   G.table = (el, columns, rows, opts = {}) => {
-    const box = G.html(el, `<div class="col">${opts.search !== false ? '<input type="search" placeholder="Search…">' : ""}<div class="table-wrap"><table class="table"><thead><tr>${columns.map((c) => `<th>${G.esc(c.label)}</th>`).join("")}</tr></thead><tbody></tbody></table></div><div class="pager muted"></div></div>`);
+    const box = G.html(el, `<div class="col">${opts.search !== false && rows.length > 8 ? '<input type="search" placeholder="Search" aria-label="Search">' : ""}<div class="table-wrap"><table class="table"><thead><tr>${columns.map((c) => `<th>${G.esc(c.label)}</th>`).join("")}</tr></thead><tbody></tbody></table></div><div class="pager muted"></div></div>`);
     const tbody = box.querySelector("tbody"), pager = box.querySelector(".pager"), search = box.querySelector("input");
     const size = opts.pageSize || 50; let page = 0, view = rows;
     const text = (r) => columns.map((c) => (typeof r[c.key] === "object" ? JSON.stringify(r[c.key]) : r[c.key])).join(" ").toLowerCase();
@@ -52,7 +52,7 @@
       tbody.innerHTML = view.slice(page * size, page * size + size).map((r, i) =>
         `<tr data-i="${page * size + i}" class="${opts.onRow ? "clickable" : ""}">${columns.map((c) => `<td>${c.render ? c.render(r) : G.esc(r[c.key] ?? "")}</td>`).join("")}</tr>`).join("") ||
         `<tr><td colspan="${columns.length}" class="muted">No rows.</td></tr>`;
-      pager.innerHTML = `${view.length} row(s) · page ${page + 1}/${pages} <button class="btn" data-p="-1">‹</button><button class="btn" data-p="1">›</button>`;
+      pager.innerHTML = pages === 1 ? `${view.length} row${view.length === 1 ? "" : "s"}` : `${view.length} rows, page ${page + 1} of ${pages} <button class="btn" data-p="-1">‹</button><button class="btn" data-p="1">›</button>`;
     }
     pager.addEventListener("click", (e) => { const p = e.target.dataset.p; if (p) { page = Math.max(0, page + Number(p)); draw(); } });
     if (search) search.addEventListener("input", () => { page = 0; draw(); });
@@ -73,12 +73,14 @@
   G.header = (el, ctx, opts = {}) => {
     const st = ctx.status || "not_run";
     const sum = ctx.summary ? Object.entries(ctx.summary).filter(([, v]) => v !== null && typeof v !== "object").map(([k, v]) => `<span class="chip">${G.esc(k.replace(/_/g, " "))}: <b>${G.esc(v)}</b></span>`).join(" ") : "";
-    const label = st === "not_run" ? "Run this stage" : "Re-run";
+    const label = st === "not_run" ? "Run this stage" : "Run again";
     const h = G.html(el, `<div><div class="stage-head">
-      <div class="col"><div class="row"><span class="status ${st}"></span><h1>${G.esc(opts.title || ctx.title || ctx.stage)}</h1><span class="badge tone-${{ ok: "ok", failed: "crit", stale: "med", running: "info", awaiting_approval: "info" }[st] || "info"}">${G.esc(st.replace("_", " "))}</span></div>
+      <div class="col"><div class="row"><span class="status ${st}"></span><h1>${G.esc(opts.title || ctx.title || ctx.stage)}</h1><span class="badge tone-${{ ok: "ok", failed: "crit", stale: "med", running: "info", awaiting_approval: "info" }[st] || "info"}">${G.esc({ ok: "done", stale: "out of date", awaiting_approval: "needs your review", not_run: "not run" }[st] || st)}</span></div>
         <div class="meta">${opts.subtitle ? G.esc(opts.subtitle) + " · " : ""}last run: ${G.fmtTime(ctx.finished || ctx.started)}${ctx.seconds ? ` · ${ctx.seconds}s` : ""}</div></div>
       <div class="row">${opts.noRun ? "" : `<button class="btn btn-primary" data-run>${st === "running" ? "Running…" : label}</button>`}</div>
-    </div>${sum ? `<div class="row section">${sum}</div>` : ""}${ctx.error ? `<div class="err">${G.esc(ctx.error)}</div>` : ""}${st === "stale" ? '<div class="note">An earlier stage was re-run after this one: re-run this stage to refresh it.</div>' : ""}</div>`);
+    </div>${sum && opts.summary ? `<div class="row section">${sum}</div>` : ""}${ctx.error ? `<div class="err">${G.esc(ctx.error)}</div>` : ""}${st === "stale" ? '<div class="note">An earlier stage was re-run after this one: re-run this stage to refresh it.</div>' : ""}</div>`);
+    // while a stage works, its page shows what happens right now; results from the last run stay visible below
+    if (st === "running" && G.feed && !opts.noFeed) LIVE_FEED = G.feed(h, { stage: ctx.stage, title: "Working now" });
     const b = h.querySelector("[data-run]");
     if (b) { b.disabled = st === "running"; b.addEventListener("click", () => G.runStage(ctx.stage, opts.runOpts || {})); }
     return h;
@@ -99,7 +101,7 @@
   function route() {
     const m = location.hash.match(/^#\/([\w-]+)(\?.*)?$/);
     const q = new URLSearchParams((m && m[2]) || "");
-    return { stage: (m && m[1]) || "ingest", params: q };
+    return { stage: (m && m[1]) || (WS ? "overview" : "ingest"), params: q };
   }
   G.params = () => route().params;
 
@@ -109,14 +111,17 @@
     document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.stage === stage));
     const el = document.getElementById("page");
     const isNew = params.get("new") === "1" || !WS;
+    if (isNew) G.runBar(null);
     let ctx = { stage, wsId: WS, status: "not_run" };
-    if (WS && !isNew) {
+    if (WS && !isNew && stage !== "overview") {
       try { ctx = { ...(await G.api(`/api/ws/${WS}/stages/${stage}`)), wsId: WS }; } catch (e) { ctx.error = e.message; }
     }
     ctx.isNew = isNew;
     SHOWN = isNew ? null : { stage, status: ctx.status };  // what the page currently displays
     el.innerHTML = "";
+    LIVE_FEED = null;
     const p = PAGES[stage];
+    if (p) p.live = null;
     if (!p) {
       G.header(el, { ...ctx, title: (META && META.stages.find((s) => s.id === stage) || {}).title || stage });
       G.card(el, { title: "Not built yet", body: `<p class="muted">The page for <b>${G.esc(stage)}</b> has not been written yet. Its raw output (if any) is shown below.</p>` });
@@ -132,7 +137,7 @@
     if (!META) META = await G.api("/api/meta");
     if (WS) { try { WSMETA = await G.api(`/api/ws/${WS}`); } catch { WSMETA = null; } }
     const nav = document.getElementById("nav");
-    nav.innerHTML = META.stages.map((s, i) => {
+    nav.innerHTML = `<a href="#/overview" data-stage="overview"><span class="lbl">Overview</span></a>` + META.stages.map((s, i) => {
       const st = (WSMETA && WSMETA.stages[s.id] && WSMETA.stages[s.id].status) || "not_run";
       const built = !WSMETA || (WSMETA.stages[s.id] || {}).built !== false;
       return `${GROUPS[s.id] ? `<div class="group">${GROUPS[s.id]}</div>` : ""}<a href="#/${s.id}" data-stage="${s.id}" title="${G.esc(st.replace("_", " "))}${built ? "" : " · not built yet"}">
@@ -147,8 +152,14 @@
       if (SHOWN && SHOWN.stage === CURRENT && now && now !== SHOWN.status) { SHOWN.status = now; render(); }
       for (const [k, v] of Object.entries(WSMETA.stages)) LAST_STATUS[k] = v.status;
     }
+    G.runBar(WSMETA);
+    // follow live: open the page of the stage that is running now
+    const cur = ((WSMETA && WSMETA.pipeline) || {}).current || [];
+    if (G.follow() && WSMETA.pipeline.status === "running" && cur.length && !cur.includes(CURRENT)) location.hash = `#/${cur[cur.length - 1]}`;
   }
   G.workspace = () => WSMETA;
+  G.meta = () => META;
+  G.refresh = () => refreshNav();
 
   async function loadWorkspaces(selectId) {
     const list = await G.api("/api/ws");
@@ -160,14 +171,24 @@
   }
   function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
   function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
-  G.selectWorkspace = async (id) => { localStorageSet("guardian.ws", id); await loadWorkspaces(id); LAST_STATUS = {}; await refreshNav(); };
+  G.selectWorkspace = async (id) => { localStorageSet("guardian.ws", id); await loadWorkspaces(id); LAST_STATUS = {}; await refreshNav(); await G.pullEvents().catch(() => {}); };
 
   G.boot = async () => {
+    document.getElementById("page").innerHTML = '<p class="muted">Loading</p>';
     await loadWorkspaces();
-    document.getElementById("ws-pick").addEventListener("change", async (e) => { await G.selectWorkspace(e.target.value); location.hash = "#/ingest"; render(); });
+    document.getElementById("ws-pick").addEventListener("change", async (e) => { await G.selectWorkspace(e.target.value); location.hash = "#/overview"; render(); });
     window.addEventListener("hashchange", render);
     await refreshNav();
+    await G.pullEvents().catch(() => {});
     render();
-    setInterval(() => refreshNav().catch(() => {}), 2500);
+    (async function tick() {
+      try {
+        await refreshNav();
+        const fresh = await G.pullEvents(), p = PAGES[CURRENT];
+        if (p && p.live && (fresh.length || (WSMETA && WSMETA.busy))) p.live(fresh);
+        if (LIVE_FEED && fresh.length) LIVE_FEED.draw();
+      } catch { /* the app was stopped: try again */ }
+      setTimeout(tick, WSMETA && (WSMETA.busy || (WSMETA.pipeline || {}).status === "running") ? 1200 : 3000);
+    })();
   };
 })();

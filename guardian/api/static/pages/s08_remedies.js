@@ -1,68 +1,77 @@
-/* Stage 8 page: Remedies, the human gate (M3). Backend: guardian/v2/stages/s08_remedies.py */
+/* Stage 8 page: recommended fixes with their reasoning, and the human decision. Backend: s08_remedies.py + routes_approval.py */
 G.page("remedies", {
-  title: "Remedies (approval)",
-  async render(el, ctx) {
-    G.header(el, ctx, { title: "Remedies: you decide", subtitle: "code proposes one fix per package; only plans a human approves go to the sandbox" });
+  title: "Remedies",
+  render(el, ctx) {
+    G.header(el, ctx, { title: "Remedies", subtitle: "agents propose and compare fixes; code measures them and chooses" });
     const r = ctx.result;
-    if (!r) { G.html(el, '<div class="note">Not run yet. Press <b>Run this stage</b> (needs stage 6).</div>'); return; }
-    const act = r.plans.filter((p) => p.kind !== "manual");
-    const decided = act.filter((p) => p.decision.status !== "pending").length;
-    const approved = act.filter((p) => p.decision.status === "approved").length;
+    if (!r) { if (ctx.status !== "running") G.html(el, '<div class="note">Not run yet. It needs the prioritised list from stage 6.</div>'); return; }
+    if (!r.traces) { G.html(el, '<div class="note">These plans come from an older version. Run this stage again.</div>'); return; }
+    const act = r.plans.filter((p) => p.kind !== "manual"), pending = act.filter((p) => p.decision.status === "pending"), busy = ctx.status === "running";
+    const count = (m) => r.plans.filter((p) => p.reasoning.method === m).length;
     G.tiles(el, [
-      { label: "plans", value: r.plans.length, tone: "info" }, { label: "can be applied", value: act.length },
-      { label: "decided", value: `${decided} / ${act.length}`, tone: decided === act.length ? "ok" : "med" },
-      { label: "approved", value: approved, tone: "ok" }, { label: "manual (no automatic edit)", value: r.plans.length - act.length },
-    ]);
-    const nameKey = "guardian.approver";
-    let who = ""; try { who = localStorage.getItem(nameKey) || ""; } catch { /* */ }
-    const bar = G.card(el, {
-      title: r.sent ? "Sent to the sandbox" : "Your decision",
-      tone: r.sent ? "ok" : "info",
-      body: r.sent ? `<p>The approved set is frozen (<a href="${G.fileUrl(r.approved_set)}" target="_blank" rel="noopener">approved_set.json</a>). Re-run this stage to make new plans.</p><a class="btn btn-primary" href="#/verify">Open Sandbox verification →</a>`
-        : `<div class="row"><label>Your name <input type="text" data-who value="${G.esc(who)}" style="width:220px"></label>
-           <button class="btn btn-primary" data-send ${decided === act.length && approved ? "" : "disabled"}>Send ${approved} approved remedy(ies) to the sandbox →</button>
-           <span class="muted">${decided < act.length ? `decide ${act.length - decided} more plan(s) first` : approved ? "" : "approve at least one plan"}</span></div>
-           <p class="muted">${G.esc(r.note)}</p>`,
-    });
-    const send = bar.querySelector("[data-send]");
-    if (send) send.addEventListener("click", async () => {
-      try { await G.api(`/api/ws/${ctx.wsId}/remedies/send-to-sandbox`, { method: "POST" }); location.hash = "#/verify"; }
-      catch (e) { alert(e.message); }
-    });
-    const tone = { approved: "ok", rejected: "crit", deferred: "med", pending: "info" };
+      { label: "packages planned", value: r.plans.length, tone: "info" }, { label: "can be fixed automatically", value: act.length, tone: "ok" },
+      { label: "findings these fixes remove", value: act.reduce((a, p) => a + p.target_pairs.length, 0), tone: "ok" },
+      { label: "chain, tree, graph", value: `${count("cot")}, ${count("tot")}, ${count("got")}` }, { label: "npm dry runs", value: r.cost.dry_runs }]);
+    if (r.agent.mode === "skipped") G.html(el, `<div class="note">The planner agent was skipped: ${G.esc(r.agent.reason)}. The options were compared by score only.</div>`);
+    (r.blocked || []).forEach((b) => G.html(el, `<div class="note warn"><b>Planned again without ${G.esc(b.key.split(":").slice(1).join(":"))} ${G.esc(b.all ? "" : b.version || "removal")}.</b> Attempt ${b.attempt} failed in the sandbox: ${G.esc(b.why)} <a href="#/verify">See the attempts</a></div>`));
+    if (r.joint) G.html(el, `<div class="note ${r.joint.ok ? "" : "warn"}"><b>All fixes together:</b> ${G.esc(r.joint.text)}.${(r.joint.set_aside || []).map((x) => ` ${G.esc(x.package)} was set aside.`).join("")}</div>`);
+
+    if (!r.sent && act.length) {
+      const bar = G.html(el, `<div class="card review"><h3>Your review</h3><p>Approve what may be tried in the sandbox. The sandbox works on a throwaway copy; your repository is not changed.</p>
+        <div class="row"><input type="text" data-by placeholder="Your name" style="max-width:240px" aria-label="Your name"><button class="btn btn-primary" data-all ${busy ? "disabled" : ""}>Approve ${pending.length === act.length ? "all" : "the other " + pending.length} and test</button>
+        <button class="btn" data-send ${pending.length || busy ? "disabled" : ""}>Test the approved fixes</button><span class="muted">${act.length - pending.length} of ${act.length} decided</span></div></div>`);
+      if (G.lastName) bar.querySelector("[data-by]").value = G.lastName;
+      const send = async () => { await G.api(`/api/ws/${ctx.wsId}/remedies/send-to-sandbox`, { method: "POST" }); location.hash = "#/verify"; await G.refresh(); };
+      bar.querySelector("[data-all]").addEventListener("click", async () => { try { for (const p of pending) await decide(p, "approve"); await send(); } catch (e) { alert(e.message); G.rerender(); } });
+      bar.querySelector("[data-send]").addEventListener("click", () => send().catch((e) => alert(e.message)));
+    }
+    async function decide(p, decision) {
+      const by = (el.querySelector("[data-by]") || {}).value || "";
+      if (!by.trim()) throw new Error("Enter your name first: it is recorded with the decision.");
+      G.lastName = by;
+      await G.api(`/api/ws/${ctx.wsId}/plans/${p.id}/decision`, { method: "POST", body: { decision, approver: by, plan_hash: p.plan_hash } });
+    }
+
+    const shown = new Set(); let opened = false;
     r.plans.forEach((p) => {
-      const d = p.decision;
-      const card = G.card(el, {
-        tone: p.kind === "manual" ? "med" : tone[d.status],
-        body: `<div class="row"><b style="font-size:15px">${G.esc(p.id)}</b> ${G.badge(p.ecosystem)} <b>${G.esc(p.name)}</b>
-            <span class="mono">${G.esc(p.from_version || "?")} → ${G.esc(p.to_version || "no fix")}</span>
-            ${G.badge("#" + p.priority.rank + " · " + p.priority.band + " " + p.priority.score, G.sevTone(p.priority.band))}
-            ${p.kind === "manual" ? G.badge("manual", "med") : G.badge(d.status, tone[d.status])}</div>
-          <p></p><div><b>Why:</b> ${G.esc(p.why)}</div>
-          ${p.reason ? `<div class="note">${G.esc(p.reason)}</div>` : ""}
-          ${p.breaking_risk ? `<div class="note">${G.badge("major upgrade", "high")} ${G.esc(p.breaking_risk)}</div>` : ""}
-          ${p.edits.map((e) => `<div><b>Change:</b> <span class="mono">${G.esc(e.file)}</span> · ${G.esc(e.note || (e.kind === "replace_line" ? `line ${e.line}: ${e.old.trim()} → ${e.new.trim()}` : ""))}</div>`).join("")}
-          ${p.lockfile_note ? `<div class="muted">${G.esc(p.lockfile_note)}</div>` : ""}
-          <div class="muted">Rollback: ${G.esc(p.rollback)}</div>
-          ${p.unfixable && p.unfixable.length ? `<div class="muted">No fix published yet for: ${G.esc(p.unfixable.join(", "))}</div>` : ""}
-          <details><summary>Fixes ${p.targets.length} advisory(ies)</summary><div class="mono">${G.esc(p.targets.join(", "))}</div></details>
-          ${p.patch ? `<details><summary>Patch (exact change)</summary><pre data-patch>loading…</pre></details>` : ""}
-          <div class="muted mono">plan_hash ${G.esc(p.plan_hash)}${p.patch_sha256 ? " · patch sha256 " + G.esc(p.patch_sha256.slice(0, 16)) + "…" : ""}</div>
-          ${d.status !== "pending" ? `<div><b>${G.esc(d.status)}</b> by ${G.esc(d.by)} at ${G.fmtTime(d.at)} ${G.chip("verified", "audited")}</div>` : ""}
-          ${!r.sent && p.kind !== "manual" ? `<div class="row" style="margin-top:8px"><button class="btn btn-primary" data-d="approve">Approve</button><button class="btn" data-d="defer">Defer</button><button class="btn btn-danger" data-d="reject">Reject</button></div>` : ""}`,
-      });
-      const pre = card.querySelector("[data-patch]");
-      if (pre) card.querySelector("details:last-of-type").addEventListener("toggle", async () => { try { pre.textContent = await (await fetch(G.fileUrl(p.patch))).text(); } catch { pre.textContent = "could not load"; } }, { once: true });
-      card.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", async () => {
-        const name = (el.querySelector("[data-who]") || {}).value || "";
-        if (!name.trim()) { alert("Type your name first: the decision is recorded under it."); return; }
-        try { localStorage.setItem(nameKey, name); } catch { /* */ }
-        if (b.dataset.d === "approve" && !confirm(`Approve ${p.id}: ${p.name} ${p.from_version} → ${p.to_version}?\n\nplan_hash ${p.plan_hash}`)) return;
-        try { await G.api(`/api/ws/${ctx.wsId}/plans/${p.id}/decision`, { method: "POST", body: { decision: b.dataset.d, approver: name, plan_hash: p.plan_hash } }); G.rerender(); }
-        catch (e) { alert(e.message); }
-      }));
+      const t = r.traces.find((x) => x.id === p.reasoning.trace), st = p.decision.status, f = p.facts;
+      const open = t && t.method !== "cot" && !opened; if (open) opened = true;
+      const c = G.html(el, `<section class="card plan ${p.kind === "manual" ? "manual" : ""}">
+        <div class="row"><h2>${G.esc(p.kind === "manual" ? p.name + ": no automatic fix" : p.title)}</h2>${G.badge(`${p.priority.band} ${p.priority.score}`, G.sevTone(p.priority.band))}<span class="grow"></span>${p.kind === "manual" ? "" : G.badge({ pending: "waiting for review", approved: p.decision.mode === "trial-authorised" ? "sandbox trial allowed" : "approved", rejected: "rejected", deferred: "deferred" }[st], { approved: "ok", rejected: "crit" }[st] || "info")}</div>
+        ${p.kind === "manual" ? `<p>${G.esc(p.reason)}</p>` : `<p>Removes <b>${p.target_pairs.length} of ${f.total}</b> findings. ${f.new === null ? "New advisories: unknown." : f.new.length ? `Adds ${f.new.length} advisories.` : "Adds no known advisory."} ${{ major: "Major version change.", minor: "Minor version change.", patch: "Patch release." }[f.jump] || ""} ${f.dry_run ? `Dry run: ${G.esc(f.dry_run.text)}.` : ""}</p>
+          ${p.breaking_notes ? `<div class="ai-box">${G.esc(p.breaking_notes)}</div>` : ""}`}
+        ${p.not_covered.length && p.kind !== "manual" ? `<p class="muted">Not covered: ${[...new Set(p.not_covered.map((x) => `${x.advisory} in ${x.version} (${x.why})`))].slice(0, 4).map(G.esc).join("; ")}</p>` : ""}
+        <details class="how" ${open ? "open" : ""}><summary>How this was chosen</summary><div class="tabsbox"></div></details></section>`);
+      const tabs = [];
+      if (t) tabs.push(G.method(t.method));
+      if (p.edits.length) tabs.push("Changes");
+      if (p.options.length > 1) tabs.push("Options");
+      const body = document.createElement("div");
+      if (tabs.length) {
+        const holder = c.querySelector(".tabsbox");
+        G.tabs(holder, tabs, (n) => {
+          body.innerHTML = "";
+          if (n === "Changes") {
+            G.html(body, `<ul class="edits">${p.edits.map((e) => `<li><span class="mono">${G.esc(e.file)}${e.line ? ":" + e.line : ""}</span> ${G.esc(e.note || "")}</li>`).join("")}</ul><pre data-d>Loading</pre>`);
+            fetch(G.fileUrl(p.patch)).then((x) => x.text()).then((x) => { const d = body.querySelector("[data-d]"); if (d) d.innerHTML = x.split("\n").map((l) => `<span class="${l[0] === "+" && !l.startsWith("+++") ? "add" : l[0] === "-" && !l.startsWith("---") ? "del" : ""}">${G.esc(l)}</span>`).join("\n"); });
+          } else if (n === "Options") {
+            G.html(body, `<table class="table"><tr><th>Option</th><th>Score V</th><th>Measured facts</th></tr>${[...p.options].sort((a, b) => b.value - a.value).map((o) => `<tr><td><b>${G.esc(o.title)}</b></td><td class="mono">${o.value}</td><td class="muted">${G.esc(o.facts)}</td></tr>`).join("")}</table>
+              <p class="muted">V = ${r.weights.fixed} × removed − ${r.weights.new} × added − ${r.weights.breaking} × breaking risk − ${r.weights.size} × size. Each part is between 0 and 1; unknown counts as one half. An option known to add a vulnerability loses 1 more, because the sandbox would reject it.</p>`);
+          } else {
+            G.html(body, `<p class="muted">Why this method: ${G.esc(t.route_reason)}.</p>`);
+            if (t.method === "got" && shown.has(t.id)) { G.html(body, `<p>This package is part of the joint plan drawn above (${G.esc(t.title)}).</p><button class="btn btn-s">Draw it here too</button>`).addEventListener("click", (e) => { e.target.remove(); G.trace(body, t); }); } else { shown.add(t.id); G.trace(body, t); }
+            if (t.comparison) G.html(body, `<div class="ai-box">${G.esc(t.comparison)}</div>`);
+            G.html(body, `<p class="muted">Decision: ${G.esc(p.reasoning.because)}.</p>`);
+          }
+        });
+        holder.appendChild(body);
+      }
+      if (!r.sent && p.kind !== "manual") {
+        const b = G.html(c, `<div class="row"><button class="btn btn-s" data-x="approve">Approve</button><button class="btn btn-s" data-x="reject">Reject</button><button class="btn btn-s" data-x="defer">Defer</button><span class="mono muted" title="${G.esc(p.plan_hash)}">plan ${G.esc(p.plan_hash.slice(0, 12))}</span></div>`);
+        b.addEventListener("click", async (e) => { if (!e.target.dataset.x) return; try { await decide(p, e.target.dataset.x); G.rerender(); } catch (x) { alert(x.message); } });
+      } else if (st !== "pending") G.html(c, `<p class="muted">${G.esc(p.decision.by)}, ${G.fmtTime(p.decision.at)}. ${G.esc(p.decision.note || "")} <span class="mono">plan ${G.esc(p.plan_hash.slice(0, 12))}</span></p>`);
     });
-    G.sources(el, [{ label: "stages/remedies/result.json", path: "stages/remedies/result.json" }, { label: "approved_set.json", path: r.approved_set },
-      ...r.plans.filter((p) => p.patch).map((p) => ({ label: p.id + ".patch", path: p.patch })), { label: "audit.jsonl", path: "audit.jsonl" }]);
+    if (!r.plans.length) G.html(el, '<div class="note">No vulnerable package was found, so there is nothing to fix.</div>');
+    G.sources(el, [{ label: "stages/remedies/result.json", path: "stages/remedies/result.json" }, { label: "approved_set.json", path: r.approved_set }]);
   },
 });

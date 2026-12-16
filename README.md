@@ -2,32 +2,33 @@
 
 **Know what you build. Trust what you ship.**
 
-Guardian analyses **any repository** (npm, pip, Go, Maven/Gradle, Cargo, Ruby, PHP, .NET) in a web UI,
-one stage at a time:
-- a standard **SBOM** (Syft), then a **dependency graph** with evidence for every edge;
-- **vulnerabilities** from two independent scanners (OSV-Scanner + Grype), merged and cross-checked;
-- **supply-chain risks that have no CVE**, then a **prioritised risk report** with a reason for every
-  rank;
-- an investigation by **5 AI agents**, capped at 2 minutes;
-- **fixes that a named human approves in the UI**, then a **sandbox proof** that rescans the patched
-  copy and runs the tests in an isolated container.
+Guardian analyses a repository with **one click**: it finds vulnerable dependencies, lets AI agents reason about the best fixes, and
+proves the fixes in a sandbox. Every page shows its results while the run goes on.
 
-Facts, scores and verdicts are computed by code. AI agents only add labelled, evidence-checked
-inferences. Anything that was not checked says **not run**, never "safe".
+- **Discover:** a standard SBOM (Syft) and a dependency graph with evidence for every edge.
+- **Detect:** two independent scanners (OSV-Scanner and Grype), supply-chain risks that have no CVE, and a ranking with reasons.
+- **Investigate:** five agents on Google ADK read the advisory and the code, and argue about each finding.
+- **Recommend:** a router picks Chain, Tree or Graph of Thoughts for each problem. Code measures every option and makes the choice.
+- **Prove:** the project is tested without and with the fix in an isolated container and scanned again. If the fix fails, Guardian finds the
+  responsible change and plans again.
+- **Decide:** a named person accepts or rejects the tested patch. Guardian never changes your repository.
 
-Built for the Bosch "Software Supply Chain Guardian" hackathon. The build log with measured results
-is [`implementations.md`](implementations.md). The full v2 documentation is
-**[`docs/V2_ARCHITECTURE.md`](docs/V2_ARCHITECTURE.md)**.
+Facts, scores and verdicts are computed by code. What an agent says is labelled, and its quotes are checked. Anything that was not
+checked says **not run**, never "safe".
+
+Started as an entry for the Bosch "Software Supply Chain Guardian" hackathon and continued as a final year project. How it works:
+**[`docs/V2_ARCHITECTURE.md`](docs/V2_ARCHITECTURE.md)**. What it cannot do: [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
+Build log of the hackathon version: [`implementations.md`](implementations.md).
 
 ---
 
 ## Quick start
 
 ```powershell
-pip install fastapi uvicorn python-multipart httpx pyyaml   # Python 3.12
+pip install -r requirements.txt    # Python 3.12
 python scripts/setup_tools.py      # once: Syft, OSV-Scanner, Grype into toolsin (SHA-256 verified)
 python -m guardian doctor          # tools and keys (Gemini keys in .env as GEMINI_API_KEY_1, _2, ...)
-python -m guardian ui              # open http://127.0.0.1:8080, then "+ New analysis"
+python -m guardian ui              # open http://127.0.0.1:8080, then "New analysis"
 ```
 
 Or without the UI:
@@ -38,6 +39,9 @@ python -m guardian stage remedies --ws <id> --until     # runs stages 1–8
 python -m guardian ws status --id <id>
 python -m pytest -q                                      # unit tests
 ```
+
+To try it quickly, choose "Local folder" and enter the full path of `demo/apps/py-shop` or `demo/apps/npm-shop`. In `npm-shop` one
+recommended upgrade really breaks the app, so you can watch the repair loop.
 
 The sandbox's test step needs **Docker**. Without it, the tests are reported as *not run* and the
 best verdict is PARTIAL.
@@ -86,17 +90,19 @@ flowchart TB
     S4["<b>s04 vulns</b><br/>OSV-Scanner + Grype · merged by alias"]
     S5["<b>s05 signals</b><br/>rules: manifests · Docker · CI"]
     S6["<b>s06 prioritise</b><br/>formula + EPSS + CISA KEV"]
-    S7["<b>s07 investigate</b><br/>5 AI agents (Gemini) · 2-min cap"]
+    S7["<b>s07 investigate</b><br/>AI agents (Google ADK)"]
     S4 --> S5 --> S6 --> S7
   end
 
   subgraph FIX["③ Fix & prove"]
     direction TB
-    S8["<b>s08 remedies</b><br/>one hash-bound plan per package"]
-    H{{"<b>Human approves</b><br/>each plan in the UI"}}
-    S9["<b>s09 verify</b><br/>clone · lockfile · Docker tests<br/>rescan · before / after"]
+    S8["<b>s08 remedies</b><br/>Chain · Tree · Graph of Thoughts<br/>options measured by code"]
+    H{{"<b>Person allows the trial</b><br/>start form, or per plan"}}
+    S9["<b>s09 verify</b><br/>tests without and with the fix<br/>rescan · before / after"]
+    AD{{"<b>Person accepts</b><br/>or rejects the patch"}}
     S10["<b>s10 report</b><br/>downloads · audit check"]
-    S8 --> H --> S9 --> S10
+    S8 --> H --> S9 --> AD --> S10
+    S9 -. "failed: diagnose, plan again" .-> S8
   end
 
   U --> UI --> API --> CORE
@@ -109,9 +115,9 @@ flowchart TB
   classDef ai fill:#f3edfb,stroke:#7a4cc2,stroke-dasharray:5 4,color:#16191f
   classDef human fill:#e7f5ee,stroke:#1e7f4f,color:#16191f
   classDef store fill:#fdf6e3,stroke:#b7791f,color:#16191f
-  class S1,S2,S3,S4,S5,S6,S8,S9,S10,RUN,BR,RW,RA,P,HLP code
-  class S7 ai
-  class H,U human
+  class S1,S2,S3,S4,S5,S6,S9,S10,RUN,BR,RW,RA,P,HLP code
+  class S7,S8 ai
+  class H,U,AD human
   class WS store
 ```
 </details>
@@ -121,10 +127,10 @@ flowchart TB
    code merges, scores and explains.
 2. **Code decides, AI explains:** agents investigate and challenge. Their claims are labelled
    *inferred*, and their quotes are checked word for word.
-3. **A human approves every fix:** a click in the UI, bound to the plan's SHA-256 hash and recorded
-   in a hash-chained audit log.
-4. **Nothing from the repository runs on the host:** git hooks are off, `npm --ignore-scripts`
-   is always used, and the tests run only in Docker with `--network none`.
+3. **A person decides:** a named person allows the sandbox trials (on the start form, or plan by plan) and later accepts or
+   rejects the tested patch. Both are bound to SHA-256 hashes and recorded in a hash-chained audit log.
+4. **Nothing from the repository runs on the host:** git hooks are off, npm only resolves versions, and the tests run only in a
+   container without host folders and without network.
 5. **Unknown is never zero:** a tool that did not run shows *not run*.
 6. **Everything is a file:** every number in the UI links to the JSON file it came from.
 
@@ -138,9 +144,9 @@ flowchart TB
 | 4 | Vulnerabilities | Advisories merged by alias; tool agreement; EPSS + KEV | **OSV-Scanner**, **Grype**, OSV.dev, FIRST EPSS, CISA KEV | `s04_vulns` |
 | 5 | Supply-chain signals | Unpinned versions, URL sources, custom index, floating images, `curl \| sh`, unpinned actions | Rules over files (+ v1 rules) | `s05_signals` |
 | 6 | Prioritised risk | `30·severity + 25·exploitability + 20·reachability + 15·exposure + 10·fix`, guardrails, reasons | Deterministic scoring | `s06_prioritise` |
-| 7 | Agent investigation | 5 agents: Change Detective, Risk Analyst, Refuter, Remediation Planner, Diagnostician (2-minute cap, key rotation) | Gemini API, quote checker, JSON schema | `s07_investigate` |
-| 8 | Remedies | One hash-bound upgrade plan per package; **Approve / Reject / Defer in the UI** | git, SHA-256, audit log | `s08_remedies` |
-| 9 | Sandbox verification | Fresh clone → apply → lockfile → Docker tests → rescan → before/after → verdict | git, npm, Docker, Syft, Grype, OSV-Scanner | `s09_verify` |
+| 7 | Agent investigation | Change Detective, Risk Analyst and Refuter investigate with tools; code checks every quote | Google ADK, Gemini, JSON schema | `s07_investigate` |
+| 8 | Remedies | Options per package, measured; Chain, Tree or Graph of Thoughts; one check of all fixes together | Google ADK, npm, PyPI, OSV | `s08_remedies`, `guardian/v2/reasoning/` |
+| 9 | Sandbox verification | Tests without and with the fix → rescan → verdict; on failure diagnosis and a new plan | Docker, npm, Syft, Grype, OSV-Scanner | `s09_verify`, `sandbox.py` |
 | 10 | Report | Coverage, top risks, plans, verdict, audit check, downloads | own code | `s10_report` |
 
 Backend modules live in `guardian/v2/stages/`; pages live in `guardian/api/static/pages/`.
@@ -149,11 +155,12 @@ Backend modules live in `guardian/v2/stages/`; pages live in `guardian/api/stati
 
 | Folder / file | Role |
 |---|---|
-| `guardian/api/app.py`, `routes_workspaces.py`, `routes_approval.py` | FastAPI server; `routes_approval.py` is the only place a plan can be approved |
+| `guardian/api/app.py`, `routes_workspaces.py`, `routes_approval.py` | FastAPI server; `routes_approval.py` records the decisions of a person |
 | `guardian/api/static/` (`index.html`, `app.js`, `styles.css`, `pages/`) | The web UI (plain JS, vis-network for graphs) |
+| `guardian/v2/pipeline.py`, `reasoning/`, `sandbox.py` | One-click run and repair loop, the reasoning engine, the container |
 | `guardian/v2/workspace.py`, `runner.py`, `bridge.py`, `tools.py`, `proc.py`, `identity.py` | Workspaces, stage order, the v1 bridge, tool lookup, shared helpers |
 | `guardian/v2/stages/s01…s10` | The 10 stages |
-| `guardian/agents/` | The AI agents (Gemini client with key rotation and a time budget) |
+| `guardian/agents/` | The AI agents on Google ADK (`adk_runtime.py`, `team.py`, `repo_tools.py`, `diagnose.py`) and the v1 agents |
 | `guardian/*.py`, `fastpath/build.py` | The v1 engine, reused for npm (reachability, scoring, plans) |
 | `tests/unit/test_v2_*.py` | Tests for v2 |
 | `docs/V2_ARCHITECTURE.md` | Full documentation; `docs/planning/` holds the build plans |

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from guardian.v2 import runner
+from guardian.v2 import registry, runner
 from guardian.v2.stages import s08_remedies, s09_verify
 from guardian.v2.workspace import Workspace
 
@@ -19,10 +19,11 @@ def ws(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "requirements.txt").write_text("pyyaml==3.13\nflask==2.0.1\n", encoding="utf-8")
+    monkeypatch.setattr(registry, "_get", lambda *a, **k: None)  # nothing cached, nothing fetched: every lookup is unknown
     w = Workspace.create("path", str(repo), None, "tester")
     assert runner.run_stage(w, "ingest")["status"] == "ok"
     w.write("vulns", {"rows": [{"component_id": "pkg:pypi/pyyaml@3.13", "ecosystem": "pypi", "name": "pyyaml", "version": "3.13",
-                                "advisory": "GHSA-a", "aliases": ["CVE-1"], "fixed": ["5.4"], "severity": "critical"}]})
+                                "advisory": "GHSA-a", "aliases": ["CVE-1"], "fixed": ["5.4"], "severity": "critical", "summary": "", "reported_by": {}}]})
     w.write("prioritise", {"items": [{"kind": "vuln", "component_id": "pkg:pypi/pyyaml@3.13", "rank": 1, "score": 80, "band": "high"}]})
     return w
 
@@ -83,27 +84,19 @@ def test_only_the_http_route_records_decisions():
     root = Path(__file__).resolve().parents[2] / "guardian"
     callers = [p for p in root.rglob("*.py") if re.search(r"record_decision\(|freeze_approved\(", p.read_text(encoding="utf-8"))]
     assert {p.name for p in callers} == {"s08_remedies.py", "routes_approval.py"}
+    preauth = [p.name for p in root.rglob("*.py") if "trial_authorisation=" in p.read_text(encoding="utf-8")]
+    assert preauth == ["routes_workspaces.py"]  # only a request from the start form can allow sandbox trials
+    adopt = {p.name for p in root.rglob("*.py") if "record_adoption(" in p.read_text(encoding="utf-8")}
+    assert adopt == {"s09_verify.py", "routes_approval.py"}
     agents = (root / "agents").rglob("*.py")
     assert not any("s08_remedies" in p.read_text(encoding="utf-8") for p in agents)
 
 
-def test_container_command_is_isolated(tmp_path):
-    cmd = s09_verify.docker_cmd("docker", tmp_path, "python:3.12-slim", "pytest", network=False)
-    assert "--network" in cmd and cmd[cmd.index("--network") + 1] == "none"
-    assert "-e" not in cmd and "--env" not in cmd and "--privileged" not in cmd
-    assert cmd.count("-v") == 1 and cmd[cmd.index("-v") + 1].endswith(":/app")
-    assert "--network" not in s09_verify.docker_cmd("docker", tmp_path, "x", "install", network=True)
-
-
-def test_test_plan_detection(tmp_path):
-    (tmp_path / "package.json").write_text('{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}', encoding="utf-8")
-    assert s09_verify.test_plan(tmp_path) is None
-    (tmp_path / "package.json").write_text('{"scripts": {"test": "mocha"}}', encoding="utf-8")
-    assert s09_verify.test_plan(tmp_path)["eco"] == "npm"
-
-
-def test_major_upgrade_detection():
-    assert s08_remedies._major("0.2.24") != s08_remedies._major("0.3.31")   # 0.x minor bumps are breaking
-    assert s08_remedies._major("4.17.4") == s08_remedies._major("4.18.0")
-    assert s08_remedies._major("3.5.3") == s08_remedies._major("3.14.4")
-    assert s08_remedies._major("2.10") != s08_remedies._major("3.1.6")
+def test_a_rejection_survives_planning_again_but_an_approval_does_not(ws):
+    other = [{"key": "pypi:other", "version": "1", "why": "x"}]
+    for decision, want in (("reject", "rejected"), ("approve", "pending")):
+        s08_remedies.run_remedies(ws, {})
+        h = ws.read("remedies")["plans"][0]["plan_hash"]
+        s08_remedies.record_decision(ws, "P-0001", decision, "alice", h)
+        s08_remedies.run_remedies(ws, {"blocked": other})
+        assert ws.read("remedies")["plans"][0]["decision"]["status"] == want

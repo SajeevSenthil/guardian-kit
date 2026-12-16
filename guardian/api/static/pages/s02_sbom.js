@@ -2,7 +2,7 @@
 G.page("sbom", {
   title: "Inventory & SBOM",
   async render(el, ctx) {
-    G.header(el, ctx, { title: "Inventory & SBOM", subtitle: "Syft builds the SBOM for every ecosystem; the v1 npm parser cross-checks it" });
+    G.header(el, ctx, { title: "Inventory & SBOM", subtitle: "Syft builds the SBOM for every ecosystem; a second npm lockfile parser cross-checks it" });
     const r = ctx.result;
     if (!r) { G.html(el, '<div class="note">Not run yet. Press <b>Run this stage</b> (needs stage 1).</div>'); return; }
     const t = r.totals;
@@ -24,7 +24,7 @@ G.page("sbom", {
       title: "Tools that produced this",
       body: `<div class="col">
         <div>${G.chip("verified", "ran")} <b>Syft</b> <span class="mono">${G.esc((tools.syft || {}).version)}</span><div class="mono muted">${G.esc((tools.syft || {}).command || "")}</div></div>
-        <div>${(tools.v1_npm || {}).status === "ran" ? G.chip("verified", "ran") : G.chip("not-run", "not applicable")} <b>v1 npm lockfile parser</b> <span class="muted">${G.esc((tools.v1_npm || {}).reason || "adds lockfile-line evidence and reachability for npm")}</span></div>
+        <div>${(tools.v1_npm || {}).status === "ran" ? G.chip("verified", "ran") : G.chip("not-run", "not applicable")} <b>npm lockfile parser</b> <span class="muted">${G.esc((tools.v1_npm || {}).reason || "adds lockfile-line evidence and reachability for npm")}</span></div>
       </div>`,
     });
     G.card(R, {
@@ -34,14 +34,14 @@ G.page("sbom", {
     const cc = r.crosscheck;
     if (cc) {
       G.card(R, {
-        title: "Cross-check: Syft vs v1 parser (npm)", tone: cc.only_v1_count || cc.only_syft_count ? "med" : "ok",
-        body: `<div class="col"><div>Syft: <b>${cc.syft_npm}</b> · v1 parser: <b>${cc.v1_npm_unique}</b> unique (${cc.v1_npm_installs} installed copies) · agree: <b>${cc.agree}</b></div>
-          <div>only Syft: <b>${cc.only_syft_count}</b> · only v1: <b>${cc.only_v1_count}</b></div>
+        title: "Cross-check: Syft and the npm lockfile parser", tone: cc.only_v1_count || cc.only_syft_count ? "med" : "ok",
+        body: `<div class="col"><div>Syft: <b>${cc.syft_npm}</b> · lockfile parser: <b>${cc.v1_npm_unique}</b> unique (${cc.v1_npm_installs} installed copies) · agree: <b>${cc.agree}</b></div>
+          <div>only Syft: <b>${cc.only_syft_count}</b> · only lockfile parser: <b>${cc.only_v1_count}</b></div>
           <p class="muted">${G.esc(cc.explanation)}</p>
-          ${[...cc.only_syft.map((x) => ["only Syft", x]), ...cc.only_v1.map((x) => ["only v1", x])].slice(0, 30).map(([w, x]) => `<div class="mono">${G.badge(w, "med")} ${G.esc(x)}</div>`).join("")}</div>`,
+          ${[...cc.only_syft.map((x) => ["only Syft", x]), ...cc.only_v1.map((x) => ["only lockfile parser", x])].slice(0, 30).map(([w, x]) => `<div class="mono">${G.badge(w, "med")} ${G.esc(x)}</div>`).join("")}</div>`,
       });
     } else {
-      G.card(R, { title: "Cross-check", body: `${G.chip("not-run", "not applicable")} <span class="muted">Only one source for this repo (no package-lock.json for the v1 npm parser).</span>` });
+      G.card(R, { title: "Cross-check", body: `${G.chip("not-run", "not applicable")} <span class="muted">Only one source for this repo (no package-lock.json for the npm lockfile parser).</span>` });
     }
     G.card(R, { title: "Top licences", body: (r.licenses || []).slice(0, 12).map(([k, v]) => `<div class="row"><span class="mono" style="flex:1">${G.esc(k)}</span><b>${v}</b></div>`).join("") });
 
@@ -74,7 +74,7 @@ G.page("sbom", {
     const f = r.files || {};
     G.card(el, {
       title: "Download the SBOM",
-      body: `<div class="row">${[["CycloneDX JSON (Syft)", f.syft_cdx], ["SPDX JSON (Syft)", f.syft_spdx], ["Syft native JSON", f.syft_json], ["CycloneDX (v1 npm parser)", f.v1_cdx]]
+      body: `<div class="row">${[["CycloneDX JSON (Syft)", f.syft_cdx], ["SPDX JSON (Syft)", f.syft_spdx], ["Syft native JSON", f.syft_json], ["CycloneDX (npm lockfile parser)", f.v1_cdx]]
         .filter((x) => x[1]).map(([l, p]) => `<a class="btn" href="${G.fileUrl(p)}" target="_blank" rel="noopener">${G.esc(l)}</a>`).join("")}</div>`,
     });
     G.sources(el, [{ label: "stages/sbom/result.json", path: "stages/sbom/result.json" }, { label: "syft.json", path: f.syft_json }, { label: "syft.cdx.json", path: f.syft_cdx },

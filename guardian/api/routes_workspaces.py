@@ -10,9 +10,9 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..v2 import runner
+from ..v2 import pipeline, runner
 from ..v2.tools import find_tool, tool_version
-from ..v2.workspace import Workspace
+from ..v2.workspace import Workspace, now
 
 router = APIRouter(prefix="/api")
 EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="stage")
@@ -26,6 +26,28 @@ class WsIn(BaseModel):
     ref: str | None = None
     consent_by: str
     consent: bool = False
+    auto: bool = False                 # run the whole pipeline
+    trial: bool = False                # the same person allows sandbox trials of the recommended fixes
+    opts: dict | None = None
+
+
+class RunIn(BaseModel):
+    by: str = ""
+    trial: bool = False
+    opts: dict | None = None
+
+
+def _authorise(ws: Workspace, by: str, trial: bool) -> None:
+    """Record (or withdraw) the permission for sandbox trials. Only an HTTP request from the UI gets here."""
+    if trial and not by.strip():
+        raise HTTPException(400, "your name is required to allow sandbox trials")
+    ws.update(trial_authorisation={"by": by.strip(), "at": now(), "scope": "sandbox trial in a throwaway copy"} if trial else None)
+    ws.audit("trial_authorisation" if trial else "review_required", actor=by.strip() or "guardian")
+
+
+def _opts(o: dict | None) -> dict:
+    o = o or {}
+    return {k: o[k] for k in ("mode", "method", "fresh", "top") if o.get(k)}
 
 
 def _ws(ws_id: str) -> Workspace:
@@ -47,7 +69,7 @@ def submit(ws: Workspace, fn, *args) -> None:
             fn(*args)
         except Exception as e:  # NotBuilt / StageError: record it on the stage so the UI shows it
             stage = args[1] if len(args) > 1 else None
-            if stage:
+            if isinstance(stage, str):
                 ws.set_status(stage, "failed", error=str(e))
         finally:
             with _BUSY_LOCK:
@@ -74,12 +96,32 @@ def create_ws(body: WsIn):
         ws = Workspace.create(body.kind, body.value, body.ref, body.consent_by, body.consent)
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+    _authorise(ws, body.consent_by, body.trial)
+    if body.auto:
+        submit(ws, pipeline.run_pipeline, ws, _opts(body.opts))
     return {"id": ws.id}
+
+
+@router.post("/ws/{ws_id}/run-all")
+def run_all(ws_id: str, body: RunIn):
+    ws = _ws(ws_id)
+    if ws.id in _BUSY:
+        raise HTTPException(409, "this workspace is already running")
+    _authorise(ws, body.by or ws.meta["consent"]["by"], body.trial)
+    submit(ws, pipeline.run_pipeline, ws, _opts(body.opts))
+    return {"started": "all"}
+
+
+@router.get("/ws/{ws_id}/events")
+def events(ws_id: str, after: int = 0, stage: str | None = None):
+    evs, n = _ws(ws_id).events(max(0, after), stage)
+    return {"events": evs[-600:], "last": n}
 
 
 @router.post("/ws/upload")
 async def upload_ws(file: UploadFile = File(...), consent_by: str = Form(...), consent: bool = Form(False),
-                    ref: str | None = Form(None)):
+                    ref: str | None = Form(None), auto: bool = Form(False), trial: bool = Form(False),
+                    offline: bool = Form(False)):
     if not (file.filename or "").lower().endswith(".zip"):
         raise HTTPException(400, "upload a .zip of the repository")
     data = await file.read()
@@ -94,6 +136,9 @@ async def upload_ws(file: UploadFile = File(...), consent_by: str = Form(...), c
     m = ws.meta
     m["source"] = {"kind": "zip", "value": str(zp), "filename": file.filename}
     ws.update(source=m["source"])
+    _authorise(ws, consent_by, trial)
+    if auto:
+        submit(ws, pipeline.run_pipeline, ws, {"mode": "offline"} if offline else {})
     return {"id": ws.id}
 
 
@@ -153,8 +198,8 @@ def get_file(ws_id: str, path: str):
         p = ws.safe_path(path)
     except FileNotFoundError as e:
         raise HTTPException(404, str(e)) from None
+    # files come from an untrusted repository: nothing the browser could run on this origin (html, svg, xml, js)
     mt = mimetypes.guess_type(p.name)[0] or "text/plain"
-    if p.suffix in (".json", ".jsonl", ".patch", ".diff", ".log", ".md", ".txt", ".lock", ".toml", ".yaml", ".yml"):
-        mt = "application/json" if p.suffix == ".json" else "text/plain"
+    mt = "application/json" if p.suffix == ".json" else mt if mt in ("image/png", "image/jpeg", "image/gif", "application/pdf") else "text/plain"
     return FileResponse(p, media_type=mt, headers={"X-Content-Type-Options": "nosniff"},
                         content_disposition_type="inline", filename=p.name)

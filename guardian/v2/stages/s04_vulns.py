@@ -264,6 +264,9 @@ def run_vulns(ws: Workspace, opts: dict) -> dict:
     tools["osv_scanner"] = run_osv_scanner(ws, out)
     if tools["osv_scanner"]["status"] == "ran":
         records += records_from_osv_scanner(json.loads((out / "osv-scanner.json").read_text(encoding="utf-8")))
+    ws.event("vulns", f"OSV-Scanner: {len(records)} reports" if records else f"OSV-Scanner: {tools['osv_scanner'].get('reason') or 'nothing reported'}")
+    n0 = len(records)
+    ws.event("vulns", "Grype is matching the SBOM (the first run downloads its database)")
     tools["grype"] = run_grype(ws, out)
     if tools["grype"]["status"] == "ran":
         records += records_from_grype(json.loads((out / "grype.json").read_text(encoding="utf-8")))
@@ -277,7 +280,9 @@ def run_vulns(ws: Workspace, opts: dict) -> dict:
                            "raw": ws.rel(ws.v1_run / "findings.json")}
     else:
         tools["v1_osv"] = {"status": "not-applicable", "reason": "npm deep layer only (no package-lock.json)", "ecosystems": []}
+    ws.event("vulns", f"Grype and OSV API: {len(records) - n0} reports")
     rows = merge(records, comps, tools)
+    ws.event("vulns", f"merged into {len(rows)} findings; adding exploit data (EPSS, CISA KEV)")
 
     # exploitability enrichment (cached; offline -> "not evaluated")
     cves = sorted({c for r in rows for c in r["cves"]})

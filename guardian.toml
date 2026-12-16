@@ -55,14 +55,29 @@ agent_max_budget_usd = 0.60     # UNUSED: no dollar cap is enforced; tokens are 
 provider = "gemini"
 max_output_tokens = 8192
 token_budget_per_agent = 120000
+call_timeout_s = 30              # v2 (ADK): a slower call moves to the next key or model
+stage_budget_s = 240             # v2 (ADK): wall-clock limit for the agents of one stage
 
-[agents.gemini]                  # confirm with `python -m guardian doctor` (lists the models your key can use)
-default = "gemini-3.8-flash"
-change_detective = "gemini-3.8-flash"
-risk_analyst = "gemini-3.8-flash"
-refuter = "gemini-3.5-flash-lite"   # a different model from the analyst (2.5 models return 404 for new keys)
-remediation_planner = "gemini-3.8-flash"
-diagnostician = "gemini-3.8-flash"
+[agents.gemini]                  # probed 2026-12-16: these answer on free-tier keys; overloaded ones fall back in order
+default = "gemini-3.7-flash"
+change_detective = "gemini-3.7-flash"
+risk_analyst = "gemini-3.7-flash"
+refuter = "gemini-4-hydrogen"    # a different model from the analyst on purpose
+remediation_planner = "gemini-3.7-flash"
+diagnostician = "gemini-3.7-flash"
+fallback = ["gemini-4-hydrogen", "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+
+[reasoning]                      # remedy recommendation (guardian/v2/reasoning): value = fixed - new - breaking - size
+max_packages = 12                # packages planned per run, in priority order
+beam = 2                         # Tree-of-Thoughts: branches kept per level
+joint_rounds = 3                 # Graph-of-Thoughts: dry runs before a conflicting fix is set aside
+max_replans = 2                  # sandbox failure -> diagnose -> plan again, at most this many times
+
+[reasoning.weights]
+fixed = 0.55
+new = 0.20
+breaking = 0.20
+size = 0.05
 
 [sources]                        # v2: which git repos may be cloned (local paths and uploaded zips are always allowed)
 # "*" = any https repository (the default). To restrict, list "host", "host/owner" or "host/owner/repo" entries,

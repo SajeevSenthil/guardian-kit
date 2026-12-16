@@ -3,20 +3,9 @@ G.page("ingest", {
   title: "Start & intake",
   async render(el, ctx) {
     if (ctx.isNew || !ctx.wsId) return renderForm(el);
-    G.header(el, ctx, { title: "Start & intake", subtitle: "fetch the repo safely and detect every ecosystem" });
+    G.header(el, ctx, { title: "Start & intake", subtitle: "a read-only snapshot of the repository and the ecosystems found in it" });
     const r = ctx.result;
-    const ws = G.workspace() || {};
-    G.card(el, {
-      title: "Run the pipeline",
-      body: `<p class="muted">Each stage can also be run on its own from its page. A stage needs the stages before it.</p>
-        <div class="row">
-          <button class="btn btn-primary" data-until="graph">Run discovery (1–3)</button>
-          <button class="btn" data-until="investigate">Run detection & investigation (1–7)</button>
-          <button class="btn" data-until="remedies">Run everything up to remedies (1–8)</button>
-        </div><div class="section"></div><div data-stages></div>`,
-    }).addEventListener("click", (e) => { const s = e.target.dataset.until; if (s) G.runUntil(s); });
-    drawStages(el.querySelector("[data-stages]"), ws);
-    if (!r) { G.html(el, '<div class="note">This workspace has not been fetched yet: press <b>Run this stage</b>.</div>'); howItWorks(el); return; }
+    if (!r) { G.html(el, '<div class="note">The repository has not been fetched yet.</div>'); return; }
 
     const eco = r.ecosystems || {};
     G.tiles(el, [
@@ -25,7 +14,7 @@ G.page("ingest", {
       { label: "Dockerfiles", value: (r.dockerfiles || []).length },
       { label: "CI workflows", value: (r.workflows || []).length },
       { label: "repo size (MB)", value: r.size_mb },
-      { label: "deep npm layer", value: r.deep_npm ? "yes" : "no", tone: r.deep_npm ? "ok" : "info" },
+      { label: "code reachability for npm", value: r.deep_npm ? "yes" : "no", tone: r.deep_npm ? "ok" : "info" },
     ]);
     const src = r.source || {};
     G.card(el, {
@@ -46,80 +35,49 @@ G.page("ingest", {
     if ((r.dockerfiles || []).length || (r.workflows || []).length) {
       G.card(el, { title: "Build and CI files (checked in stage 5)", body: [...(r.dockerfiles || []), ...(r.workflows || [])].map((f) => `<div class="mono">${G.esc(f)}</div>`).join("") });
     }
-    howItWorks(el);
     G.sources(el, [{ label: "stages/ingest/result.json", path: "stages/ingest/result.json" }, { label: "workspace.json", path: "workspace.json" }, { label: "audit.jsonl", path: "audit.jsonl" }]);
   },
 });
 
-function drawStages(box, ws) {
-  if (!box || !ws.stages) return;
-  box.innerHTML = `<div class="flow">${Object.entries(ws.stages).map(([k, v]) => `<span class="step"><span class="status ${v.status}"></span> ${G.esc(k)} <span class="muted">${G.esc((v.status || "").replace("_", " "))}</span></span>`).join("")}</div>`;
-}
-
-function howItWorks(el) {
-  G.card(el, {
-    title: "How Guardian works: who decides at each step",
-    body: `<div class="flow">
-      <span class="step code">1 Intake · code</span><span class="arrow">→</span>
-      <span class="step code">2 SBOM · Syft</span><span class="arrow">→</span>
-      <span class="step code">3 Graph · Syft + deps.dev</span><span class="arrow">→</span>
-      <span class="step code">4 Vulns · OSV-Scanner + Grype</span><span class="arrow">→</span>
-      <span class="step code">5 Signals · rules</span><span class="arrow">→</span>
-      <span class="step code">6 Prioritise · formula</span><span class="arrow">→</span>
-      <span class="step ai">7 Investigate · AI agents</span><span class="arrow">→</span>
-      <span class="step code">8 Remedies · tested candidates</span><span class="arrow">→</span>
-      <span class="step human">Human approves each fix</span><span class="arrow">→</span>
-      <span class="step code">9 Sandbox proof</span><span class="arrow">→</span>
-      <span class="step code">10 Report</span></div>
-      <p class="muted" style="margin-top:8px">Solid = deterministic code or a standard tool · dashed = AI judgement (labelled inferred, never sets a score) · green = human decision.</p>`,
-  });
-}
 
 function renderForm(el) {
-  G.html(el, `<div class="stage-head"><div class="col"><h1>New analysis</h1><div class="meta">Analyse any repository: npm, pip, Go, Maven, Cargo, Ruby, PHP, .NET…</div></div></div>`);
-  const f = G.card(el, {
-    title: "Repository",
-    body: `<form class="col" data-f>
-      <div class="row"><label><input type="radio" name="kind" value="git" checked> Git URL</label>
-        <label><input type="radio" name="kind" value="path"> Local folder</label>
-        <label><input type="radio" name="kind" value="zip"> Upload .zip</label></div>
-      <div data-val><input type="text" name="value" placeholder="https://github.com/owner/repo" required></div>
-      <div data-zip hidden><input type="file" name="zip" accept=".zip"></div>
-      <div><label>Branch, tag or commit (optional)</label><input type="text" name="ref" placeholder="default branch"></div>
-      <div><label>Your name (recorded as consent)</label><input type="text" name="by" required></div>
-      <label><input type="checkbox" name="consent" required> I am authorised to analyse this repository</label>
-      <p class="muted">Any public https Git URL works (an allow-list can be set in <span class="mono">guardian.toml [sources] allow</span>). Guardian only reads the files: it never runs code from the repository (tests run only in the sandbox stage, inside a locked-down container).</p>
-      <div class="row"><button class="btn btn-primary" type="submit">Create and run discovery (1–3)</button><span data-msg class="muted"></span></div>
-    </form>`,
-  });
-  const form = f.querySelector("[data-f]");
+  G.html(el, `<div class="start"><h1>Find, fix and prove</h1><p class="lead">Give Guardian a repository. It lists the dependencies, finds the vulnerable ones, reasons about the best fixes and tests them in a sandbox.</p>
+    <form class="card" data-f>
+      <div class="seg3" role="radiogroup" aria-label="Where is the code?"><label><input type="radio" name="kind" value="git" checked><span>Git URL</span></label><label><input type="radio" name="kind" value="path"><span>Local folder</span></label><label><input type="radio" name="kind" value="zip"><span>Zip file</span></label></div>
+      <div data-val><input type="text" name="value" placeholder="https://github.com/owner/repo" aria-label="Repository" required></div>
+      <div data-zip hidden><input type="file" name="zip" accept=".zip" aria-label="Zip file"></div>
+      <div><label for="by">Your name</label><input type="text" id="by" name="by" autocomplete="name" required></div>
+      <label class="check"><input type="checkbox" name="consent" required><span>I am allowed to analyse this repository.</span></label>
+      <label class="check"><input type="checkbox" name="trial" checked><span>Test the recommended fixes without asking me first.<small>Only in a throwaway copy inside a container. Accepting a fix stays your decision. Untick this to review every fix before it is tested.</small></span></label>
+      <details><summary>More options</summary><div class="col"><div><label for="ref">Branch, tag or commit</label><input type="text" id="ref" name="ref" placeholder="default branch"></div>
+        <label class="check"><input type="checkbox" name="offline"><span>Run without AI agents (rules only)</span></label></div></details>
+      <div class="row"><button class="btn btn-primary btn-l" type="submit">Analyse and fix</button><span data-msg role="status"></span></div>
+    </form>
+    <p class="muted">Guardian reads the files and never runs project code on this computer. Project code runs only in the container, without network access during the tests.</p></div>`);
+  const form = el.querySelector("[data-f]"), val = form.elements.value;
   form.addEventListener("change", () => {
-    const k = form.kind.value;
-    form.querySelector("[data-val]").hidden = k === "zip";
-    form.querySelector("[data-zip]").hidden = k !== "zip";
-    form.value.required = k !== "zip";
-    form.value.placeholder = k === "git" ? "https://github.com/owner/repo" : "E:\\path\\to\\repo";
+    const k = form.elements.kind.value;
+    form.querySelector("[data-val]").hidden = k === "zip"; form.querySelector("[data-zip]").hidden = k !== "zip";
+    val.required = k !== "zip"; val.placeholder = k === "git" ? "https://github.com/owner/repo" : "C:\\path\\to\\project";
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const msg = form.querySelector("[data-msg]");
-    msg.textContent = "Creating…";
+    const f = form.elements, msg = form.querySelector("[data-msg]"), btn = form.querySelector("button");
+    msg.textContent = "Starting"; btn.disabled = true;
     try {
       let res;
-      if (form.kind.value === "zip") {
+      const opts = f.offline.checked ? { mode: "offline" } : {};
+      if (f.kind.value === "zip") {
+        if (!f.zip.files[0]) throw new Error("Choose a zip file.");
         const fd = new FormData();
-        if (!form.zip.files[0]) throw new Error("choose a .zip file");
-        fd.append("file", form.zip.files[0]); fd.append("consent_by", form.by.value); fd.append("consent", form.consent.checked ? "true" : "false");
-        if (form.ref.value) fd.append("ref", form.ref.value);
+        fd.append("file", f.zip.files[0]); fd.append("consent_by", f.by.value); fd.append("consent", f.consent.checked); if (f.ref.value) fd.append("ref", f.ref.value);
+        fd.append("auto", "true"); fd.append("trial", f.trial.checked); fd.append("offline", f.offline.checked);
         res = await G.api("/api/ws/upload", { method: "POST", body: fd });
       } else {
-        res = await G.api("/api/ws", { method: "POST", body: { kind: form.kind.value, value: form.value.value, ref: form.ref.value || null, consent_by: form.by.value, consent: form.consent.checked } });
+        res = await G.api("/api/ws", { method: "POST", body: { kind: f.kind.value, value: f.value.value, ref: f.ref.value || null, consent_by: f.by.value, consent: f.consent.checked, auto: true, trial: f.trial.checked, opts } });
       }
       await G.selectWorkspace(res.id);
-      location.hash = "#/ingest";
-      await G.runUntil("graph");
-      G.rerender();
-    } catch (err) { msg.innerHTML = `<span class="err">${G.esc(err.message)}</span>`; }
+      location.hash = "#/overview";
+    } catch (err) { msg.innerHTML = `<span class="err">${G.esc(err.message)}</span>`; btn.disabled = false; }
   });
-  howItWorks(el);
 }

@@ -5,21 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Supply Chain Guardian</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js"></script>
+  <script src="/static/vendor/vis-network.min.js"></script>
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="brand">Supply Chain Guardian <span>· any repo, stage by stage</span></div>
+      <a class="brand" href="#/overview">Supply Chain Guardian</a>
       <div class="grow"></div>
-      <label for="ws-pick" class="muted">Workspace</label>
+      <label for="ws-pick" class="muted">Project</label>
       <select id="ws-pick"></select>
-      <a class="btn" href="#/ingest?new=1">+ New analysis</a>
+      <a class="btn" href="#/ingest?new=1">New analysis</a>
     </header>
     <nav class="nav" id="nav"></nav>
-    <main class="page" id="page"></main>
+    <div class="main"><div class="runbar" id="runbar"></div><main class="page" id="page"></main></div>
   </div>
   <script src="/static/app.js"></script>
+  <script src="/static/live.js"></script>
   <!-- every stage page is loaded up front; a missing file simply shows "not built yet" -->
   <script src="/static/pages/s01_ingest.js"></script>
   <script src="/static/pages/s02_sbom.js"></script>

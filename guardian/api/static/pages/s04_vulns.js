@@ -2,7 +2,7 @@
 G.page("vulns", {
   title: "Vulnerabilities",
   async render(el, ctx) {
-    G.header(el, ctx, { title: "Vulnerabilities", subtitle: "OSV-Scanner + Grype (+ v1 OSV for npm), merged per advisory across tools" });
+    G.header(el, ctx, { title: "Vulnerabilities", subtitle: "OSV-Scanner, Grype and the OSV API, merged into one row per advisory" });
     const r = ctx.result;
     if (!r) { G.html(el, '<div class="note">Not run yet. Press <b>Run this stage</b> (needs stage 2).</div>'); return; }
     const c = r.counts, s = c.by_severity;
@@ -12,7 +12,7 @@ G.page("vulns", {
       { label: "advisories (package × advisory)", value: c.rows, tone: "info" }, { label: "affected packages", value: c.affected_packages },
       { label: "in CISA KEV (exploited)", value: c.kev, tone: c.kev ? "crit" : "ok" }, { label: "unpinned: cannot be matched", value: c.unpinned, tone: c.unpinned ? "med" : "ok" },
     ]);
-    const TOOLNAME = { osv_scanner: "OSV-Scanner", grype: "Grype", v1_osv: "v1 OSV (npm)" };
+    const TOOLNAME = { osv_scanner: "OSV-Scanner", grype: "Grype", v1_osv: "OSV API (npm lockfile)" };
     const split = G.html(el, '<div class="split"><div data-l></div><div data-r></div></div>');
     const L = split.querySelector("[data-l]"), R = split.querySelector("[data-r]");
     G.card(R, {
@@ -44,7 +44,7 @@ G.page("vulns", {
       { key: "cvss_score", label: "CVSS", render: (x) => (x.cvss_score ?? G.chip("unknown")) },
       { key: "epss", label: "EPSS", render: (x) => (x.epss ? (x.epss.score * 100).toFixed(1) + "%" : G.chip("unknown")) },
       { key: "fixed", label: "Fixed in", render: (x) => (x.fixed.length ? `<span class="mono">${G.esc(x.fixed.slice(0, 3).join(", "))}</span>` : G.chip("unknown", "no fix")) },
-      { key: "reported_by", label: "OSV-Scanner · Grype · v1", render: (x) => ["osv_scanner", "grype", "v1_osv"].map((k) => mark(x.reported_by[k])).join(" ") },
+      { key: "reported_by", label: "OSV-Scanner · Grype · OSV API", render: (x) => ["osv_scanner", "grype", "v1_osv"].map((k) => mark(x.reported_by[k])).join(" ") },
     ], r.rows, {
       pageSize: 40,
       filter: (x) => (fe === "all" || x.ecosystem === fe) && (!fs || x.severity === fs) && (!fd || x.disagreement) && (!fk || x.kev),
