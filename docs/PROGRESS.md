@@ -32,5 +32,24 @@ Tick a phase only when its acceptance checks pass. Note cuts and waivers.
 | Repair loop | [x] | npm-shop: attempt 1 FAILED, attempt 2 VERIFIED |
 | Review path: zip upload, reject, approve, accept | [x] | npm-shop without agents: 27 of 27, VERIFIED |
 | Real repositories | [x] | nodejs-goof 81 of 81, PARTIAL; dvpwa `5ee2dc2` 72 of 72, PARTIAL (their own tests cannot run) |
-| Comparison of the reasoning methods (`scripts/evaluate.py`) | [ ] | pilot only (32 runs, one per method and repository, 2026-12-16). It led to three fixes (forced versions, last attempt, registry errors), so its numbers are out of date; three repeats are still to run |
+| Comparison of the reasoning methods (`scripts/evaluate.py`, protocol in `EVALUATION.md`) | [ ] | round 1 of 3 complete (2026-12-16): 8 setups on 7 repositories, 56 runs, no skipped agent calls. Round 2 stopped after 3 runs, one of them with skipped calls (Gemini overloaded). Rounds 2 and 3 are still to run |
 | Report | [ ] | waits for the template |
+
+### Evaluation, round 1 (preliminary: one run per setup and repository)
+
+Average share of the findings of the planned packages that were safely fixed after the repair loop. A plan that the sandbox rejected counts as 0.
+
+| Setup | 3 unseen repositories | 4 development repositories |
+|---|---|---|
+| Rule only | 33% | 43% |
+| Single prompt | 21% | 25% |
+| Chain | 97% | 91% |
+| Tree | 97% | 91% |
+| Graph | 76% | 90% |
+| Adaptive | 97% | 91% |
+| Adaptive, no tool scoring | 99% | 87% |
+| Adaptive, no agents | 64% | 91% |
+
+The gap between "adaptive" and "adaptive, no agents" on the unseen repositories comes from one repository, flaskr-tdd: without agents the
+plan added 2 vulnerabilities and was rejected. On the other two, both setups fixed the same number of findings. One run per setup is too
+little for a conclusion.

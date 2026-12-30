@@ -32,11 +32,14 @@
   for approval of each plan. Untick the box to get exactly that. Accepting a tested fix always needs a separate decision.
 
 **Evaluation**
-- **No measured benefit of the agents on the fixes so far.** In the pilot (one run per method on four repositories) the
-  same checks and scoring without any agent did as well as every method that uses them. Single prompt, without checks, did worst on most
-  repositories. One run per method is too little for a conclusion.
-- **The planner was corrected after looking at the pilot** (forced versions, last attempt, registry errors), and two of the four repositories
-  are our own demos. The final comparison therefore runs on repositories that influenced the design; unseen ones would be a fairer test.
+- **The benefit of the agents is not proven.** Only round 1 of 3 is complete (one run per setup on seven repositories, `PROGRESS.md`). On the four
+  development repositories the same checks and scoring without any agent did as well as the best methods that use them. On the three unseen
+  ones the agents did better on average, but only because of one repository (flaskr-tdd). One run per setup is too little for a conclusion.
+- **More elaborate reasoning was not better in round 1.** Chain, tree and adaptive scored the same on average, and graph scored lower on the
+  unseen repositories. Single prompt did worst on average in both groups.
+- **The planner was corrected after looking at a pilot** on the four development repositories (forced versions, last attempt, registry errors), and
+  two of those are our own demos. Results on them are therefore reported separately from the three unseen repositories. The unseen
+  sample is small and was picked by hand (`EVALUATION.md`).
 - `demo/apps` was written for this project. Results on it show that the mechanism works, not how often it works in general.
 
 ---
