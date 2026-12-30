@@ -82,17 +82,17 @@ def cmd_analyse(a):
 
 def cmd_doctor(a):
     import json
-    import shutil
     import urllib.error
     import urllib.request
 
     from .config import load
+    from .v2.tools import find_tool
     cfg = load()
     from .env import gemini_keys
     keys = gemini_keys()
     _p(f"GEMINI_API_KEY present: {'yes' if keys else 'no'} ({len(keys)} key(s) configured; values never shown)")
     for t in ("git", "node", "npm", "docker", "conftest", "syft", "grype", "osv-scanner"):
-        _p(f"  {t:12} {'found' if shutil.which(t) else 'MISSING'}")
+        _p(f"  {t:12} {'found' if find_tool(t) else 'MISSING'}")
     if not keys:
         return 1
     if os.environ.get("GUARDIAN_OFFLINE") == "1":
@@ -111,8 +111,9 @@ def cmd_doctor(a):
         _p(f"Gemini API unreachable: {type(e).__name__}")
         return 1
     _p(f"Gemini API: OK, {len(names)} models support generateContent")
-    for role, m in cfg.get("agents", {}).get("gemini", {}).items():
-        _p(f"  {role:20} {m:28} {'available' if m in names else 'NOT AVAILABLE'}")
+    for role, models in cfg.get("agents", {}).get("gemini", {}).items():
+        for m in models if isinstance(models, list) else [models]:  # "fallback" is a list
+            _p(f"  {role:20} {m:28} {'available' if m in names else 'NOT AVAILABLE'}")
     flash = sorted(n for n in names if "flash" in n)[:8]
     _p(f"  some available models: {', '.join(flash)}")
     return 0
